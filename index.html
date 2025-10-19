@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>JIS Hardware Keyboard Detector (Field Tester)</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { --fg:#111; --muted:#666; --ok:#0a0; --warn:#b8860b; --bad:#b00020; --bg:#fff; --panel:#fafafa; --bd:#ddd; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#eee; --muted:#aaa; --ok:#7dff7d; --warn:#ffd36a; --bad:#ff7b9b; --bg:#0e0e0f; --panel:#1a1b1e; --bd:#2a2b30; }
+  }
+  html,body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; }
+  .wrap { max-width:980px; margin:24px auto; padding:0 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .small { font-size:12px; color:var(--muted); }
+  .card { background:var(--panel); border:1px solid var(--bd); border-radius:14px; padding:16px; margin:14px 0; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .grid2 { display:grid; grid-template-columns: 220px 1fr; gap:8px 12px; }
+  .grid3 { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .badge { padding:4px 10px; border-radius:999px; border:1px solid var(--bd); background:transparent; font-weight:600; }
+  .status { font-weight:800; font-size:18px; }
+  .status.ok { color:var(--ok); }
+  .status.warn { color:var(--warn); }
+  .status.bad { color:var(--bad); }
+  .mono { font-family: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace; }
+  input[type=text], textarea, select {
+    width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--bd); border-radius:10px; background:transparent; color:var(--fg);
+  }
+  textarea { min-height:80px; }
+  .btn { border:1px solid var(--bd); background:transparent; padding:8px 12px; border-radius:10px; cursor:pointer; }
+  .btn:hover { background:rgba(127,127,127,.12); }
+  .btn.primary { border-color:transparent; background:#3b82f6; color:#fff; }
+  .btn.primary:hover { filter:brightness(1.08); }
+  .k { color:var(--muted); }
+  #signals, #reasoning, #keylog, #ua { background:rgba(127,127,127,.07); border:1px dashed var(--bd); border-radius:10px; padding:8px; white-space:pre-wrap; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border-bottom:1px solid var(--bd); padding:6px 8px; text-align:left; vertical-align:top; }
+  .nowrap { white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>JIS Hardware Keyboard Detector (Field Tester)</h1>
+  <div class="small">Opens, detects automatically, and explains exactly what it checked. Best in Chrome/Edge.</div>
+
+  <div class="card">
+    <div class="row">
+      <span class="badge">Chromium Keyboard API</span>
+      <span class="badge">Key Probe Fallback</span>
+      <span class="badge">Google Sheets Integration</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="verdict" class="status">Detecting…</div>
+    <div id="reason" class="small"></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Environment</h3>
+    <div class="grid2">
+      <div class="k">Detected OS / Platform</div><div id="os"></div>
+      <div class="k">Browser Brands</div><div id="brands"></div>
+      <div class="k">User Agent</div><div id="ua" class="mono small"></div>
+      <div class="k">Languages</div><div id="langs"></div>
+      <div class="k">Screen</div><div id="screen"></div>
+      <div class="k">CPU / Memory</div><div id="perf"></div>
+      <div class="k">WebGL Renderer</div><div id="gpu" class="mono small"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Detailed Detection</h3>
+    <div class="k">Signals from <code>navigator.keyboard.getLayoutMap()</code> (Chromium only)</div>
+    <div id="signals" class="mono" style="margin:8px 0">—</div>
+
+    <div class="k">How the verdict is calculated</div>
+    <div id="reasoning" class="mono small" style="margin-top:6px">—</div>
+
+    <div style="margin-top:12px">
+      <label class="k">Key Probe (fallback / double-check): click the field, then press <b>無変換</b> (NonConvert), <b>変換</b> (Convert),
+      <b>かな</b> (KanaMode), <b>¥</b> (IntlYen), <b>ろ</b> (IntlRo).</label>
+      <input id="probe" type="text" placeholder="Click here and press special keys…" />
+      <div id="keylog" class="mono small" style="margin-top:6px; max-height:150px">— no keys yet —</div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <button id="rerun" class="btn">Re-run Detection</button>
+      <button id="clearkeys" class="btn">Clear Keys</button>
+      <span class="small">Tip: Presence of any JIS-only key strongly implies JIS hardware.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Additional Layout Info</h3>
+    <div class="small k" style="margin-bottom:8px">Extended keyboard layout detection (ISO, Nordic, ABNT2, Korean, etc.)</div>
+    <div class="grid2">
+      <div class="k">Other Layout Detected</div><div id="otherLayout">—</div>
+      <div class="k">Details</div><div id="layoutDetails" class="small">—</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Record this Computer</h3>
+    <div class="grid3">
+      <div>
+        <label class="small k">Location</label>
+        <input id="store" type="text" placeholder="e.g., Tokyo Office, Home" />
+      </div>
+      <div>
+        <label class="small k">Brand / Model</label>
+        <input id="model" type="text" placeholder="e.g., MacBook Pro 14" (M3)" />
+      </div>
+      <div>
+        <label class="small k">Notes</label>
+        <input id="notes" type="text" placeholder="Any details / anomalies" />
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <button id="copyJSON" class="btn">Copy JSON</button>
+      <button id="downloadJSON" class="btn">Download JSON</button>
+      <button id="postRemote" class="btn primary">Post to Google Sheet</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/*** ====== Config (edit before publishing to Pages) ====== ***/
+const CONFIG = {
+  // If you deploy the Apps Script above, paste the web app URL here:
+  endpointUrl: "https://script.google.com/macros/s/AKfycbzDWs11JCNy15jPK_pekgI_AujzP_mWwyESJVZVcuX1q4OUpJ0voVz_eEZCH2NtipUm2g/exec",     // e.g., "https://script.google.com/macros/s/AKfycbwuxIUjfPbwEh9FA6H6tvVy_IjCs_3QAYungZKMhHyCV5GruFMRrPxHZCD9IOF4dgdbZw/exec"
+  // If you want a shared secret, put something like "Bearer abc123" and check it in Apps Script (optional).
+  authHeader: "Bearer token",      // e.g., "Bearer abc123"
+};
+/*** ====== End Config ====== ***/
+
+(function(){
+  const JIS_CODES = ["IntlYen","IntlRo","NonConvert","Convert","KanaMode"];
+  const KOREAN_CODES = ["Lang1", "Lang2"];
+  const state = {
+    detection: null,
+    keyEvents: [],
+    otherLayout: null,
+    sawIntlBackslashEvent: false  // Track if user actually pressed IntlBackslash key
+  };
+
+  // ---- Helpers ----
+  function $(id){ return document.getElementById(id); }
+  function setVerdict(text, cls){ const v=$('verdict'); v.className='status '+(cls||''); v.textContent=text; }
+  function setReason(t){ $('reason').textContent = t || ''; }
+  function formatSignals(sig){
+    const keys = ["IntlYen","IntlRo","NonConvert","Convert","KanaMode"];
+    return keys.map(k => `${k.padEnd(11)} : ${sig && (k in sig) ? JSON.stringify(sig[k]) : 'null'}`).join('\n');
+  }
+  function envInfo() {
+    const uaData = navigator.userAgentData;
+    const platform = (uaData?.platform || navigator.platform || '').toLowerCase();
+    let os = 'Unknown';
+    if (platform.includes('win')) os = 'Windows';
+    else if (platform.includes('mac')) os = 'macOS';
+    else if (platform.includes('android')) os = 'Android';
+    else if (platform.includes('chrome os')) os = 'ChromeOS';
+    else if (/iphone|ipad|ipod|ios/.test(platform)) os = 'iOS';
+    if (os === 'Unknown') {
+      const ua = navigator.userAgent.toLowerCase();
+      if (/iphone|ipad|ipod/.test(ua)) os = 'iOS';
+      else if (ua.includes('android')) os = 'Android';
+      else if (ua.includes('mac os x')) os = 'macOS';
+      else if (ua.includes('windows')) os = 'Windows';
+      else if (ua.includes('cros')) os = 'ChromeOS';
+    }
+    const brands = (uaData?.brands || []).map(b => b.brand + "/" + b.version).join(", ");
+    const langs = [navigator.language, ...(navigator.languages||[]).slice(1)].filter(Boolean).join(", ");
+    const screenInfo = `${window.innerWidth}×${window.innerHeight} CSS · DPR ${window.devicePixelRatio || 1}`;
+    const perf = `Cores ${navigator.hardwareConcurrency || '?'} · Mem ${navigator.deviceMemory || '?'}GB`;
+    return {
+      os, platformRaw: uaData?.platform || navigator.platform || '',
+      brandsRaw: uaData?.brands || [], brands, langs,
+      ua: navigator.userAgent, screenInfo, perf
+    };
+  }
+  function detectGPU() {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return null;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null;
+    const vendor   = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL)   : null;
+    return { renderer, vendor };
+  }
+
+  // ---- Detection ----
+  async function detectJIS() {
+    const steps = [];
+    let supported = !!(navigator?.keyboard?.getLayoutMap);
+    steps.push(`Step 1: Check support for navigator.keyboard.getLayoutMap(): ${supported ? 'supported' : 'NOT supported'}.`);
+
+    if (!supported) {
+      steps.push("No layout map → cannot read hardware scancodes. Will rely on manual key probe.");
+      return { supported:false, isLikelyJIS:false, signals:{}, reasoning:steps.join('\n') };
+    }
+    try {
+      const map = await navigator.keyboard.getLayoutMap();
+      const signals = {
+        IntlYen: map.get("IntlYen") ?? null,
+        IntlRo: map.get("IntlRo") ?? null,
+        NonConvert: map.get("NonConvert") ?? null,
+        Convert: map.get("Convert") ?? null,
+        KanaMode: map.get("KanaMode") ?? null,
+      };
+      steps.push("Step 2: Read JIS-specific codes from layout map:");
+      steps.push("  - " + formatSignals(signals).split('\n').join('\n  - '));
+      const present = Object.values(signals).some(v => v !== undefined && v !== null);
+      steps.push(`Step 3: Verdict rule: if ANY JIS-only code is present → Likely JIS. Result: ${present ? 'true' : 'false'}.`);
+      return { supported:true, isLikelyJIS:present, signals, reasoning:steps.join('\n') };
+    } catch (e) {
+      steps.push("Error reading layout map: "+(e?.message||e));
+      return { supported:false, isLikelyJIS:false, signals:{}, reasoning:steps.join('\n') };
+    }
+  }
+
+  async function detectOtherLayouts() {
+    if (!navigator?.keyboard?.getLayoutMap) {
+      return { layout: 'Unknown', details: 'getLayoutMap() not supported', confidence: 'N/A' };
+    }
+
+    try {
+      const map = await navigator.keyboard.getLayoutMap();
+      const mapValues = [...map.values()];
+
+      // Detect platform
+      const ua = navigator.userAgent || '';
+      const isMac = /mac/i.test(ua);
+
+      // Check for specific keys
+      const intlBackslash = map.get("IntlBackslash");
+      const intlRo = map.get("IntlRo");
+
+      // ABNT2 (Brazilian) - check for ç in IntlRo
+      if (intlRo && /ç/.test(intlRo)) {
+        return {
+          layout: 'ABNT2 (Brazil)',
+          details: `IntlRo → "${intlRo}" (contains ç)`,
+          confidence: 'High - character signature match'
+        };
+      }
+
+      // Nordic / Scandinavian - check for Nordic letters
+      const nordicLetters = ["Å","Ä","Ö","Æ","Ø","å","ä","ö","æ","ø"];
+      const foundNordic = nordicLetters.filter(ch => mapValues.includes(ch));
+      const hasNordic = foundNordic.length > 0;
+
+      if (hasNordic && intlBackslash) {
+        return {
+          layout: 'Nordic / Scandinavian',
+          details: `IntlBackslash + Nordic letters: ${foundNordic.join(', ')}`,
+          confidence: 'High - character signature match'
+        };
+      }
+
+      // Generic ISO - has IntlBackslash key
+      // Apply stricter rules on macOS to avoid false positives
+      if (intlBackslash) {
+        if (isMac && !state.sawIntlBackslashEvent) {
+          return {
+            layout: 'ISO (UK/DE/FR/etc.) - Tentative',
+            details: `Map shows IntlBackslash → "${intlBackslash}", but no key event detected yet. Press key between Shift and Z to confirm.`,
+            confidence: 'Low - macOS map-only (needs confirmation)'
+          };
+        }
+        return {
+          layout: 'ISO (UK/DE/FR/etc.)',
+          details: `IntlBackslash → "${intlBackslash}"${state.sawIntlBackslashEvent ? ' (confirmed by key press)' : ''}`,
+          confidence: state.sawIntlBackslashEvent ? 'High - confirmed by key event' : 'Medium - map signal only'
+        };
+      }
+
+      // Check for AZERTY (French) - Q and A swapped
+      const keyQ = map.get("KeyQ");
+      const keyA = map.get("KeyA");
+      if ((keyQ === "a" || keyQ === "A") && (keyA === "q" || keyA === "Q")) {
+        return {
+          layout: 'AZERTY (French)',
+          details: 'KeyQ → "A", KeyA → "Q" (character remapping)',
+          confidence: 'High - character signature match'
+        };
+      }
+
+      // Check for Dvorak / Colemak - character remapping
+      const keyA_char = map.get("KeyA");
+      if (keyA_char && !/^[aA]$/.test(keyA_char)) {
+        return {
+          layout: 'Dvorak / Colemak (custom)',
+          details: `KeyA → "${keyA_char}" (remapped)`,
+          confidence: 'High - character remapping detected'
+        };
+      }
+
+      // Default: US ANSI
+      return {
+        layout: 'US ANSI (likely)',
+        details: 'No IntlBackslash or special layout markers detected',
+        confidence: 'High - no international keys'
+      };
+
+    } catch (e) {
+      return { layout: 'Error', details: e?.message || String(e), confidence: 'N/A' };
+    }
+  }
+
+  function startProbe(){
+    const input = $('probe');
+    const log = $('keylog');
+    const seen = new Set();
+    function write(line){
+      if (log.textContent.includes('no keys')) log.textContent = '';
+      const div = document.createElement('div');
+      div.textContent = line;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+    function onKeydown(e){
+      const line = `${e.code}  (key="${e.key}")`;
+      state.keyEvents.push({ time: new Date().toISOString(), code: e.code, key: e.key });
+      if (!seen.has(line)) { seen.add(line); write(line); }
+
+      if (JIS_CODES.includes(e.code)) {
+        setVerdict('Likely JIS (saw '+e.code+')','ok');
+      }
+
+      // Track IntlBackslash key event for ISO verification
+      if (e.code === 'IntlBackslash') {
+        state.sawIntlBackslashEvent = true;
+        // Re-run layout detection to upgrade confidence
+        detectOtherLayouts().then(layout => {
+          state.otherLayout = layout;
+          $('otherLayout').textContent = layout.layout;
+          $('layoutDetails').textContent = `${layout.details} [${layout.confidence}]`;
+        });
+      }
+
+      // Update other layout info if Korean keys detected
+      if (KOREAN_CODES.includes(e.code)) {
+        $('otherLayout').textContent = 'Korean (103-key)';
+        $('layoutDetails').textContent = `Detected ${e.code} key (${e.key}) [High - confirmed by key event]`;
+      }
+    }
+    input.addEventListener('keydown', onKeydown);
+    $('clearkeys').onclick = () => {
+      seen.clear();
+      log.textContent = '— cleared —';
+      state.keyEvents = [];
+      state.sawIntlBackslashEvent = false;
+      runDetection(); // Re-run to reset layout detection
+    };
+  }
+
+  function renderEnv() {
+    const env = envInfo();
+    $('os').textContent = `${env.os} (${env.platformRaw || 'unknown'})`;
+    $('brands').textContent = env.brands || '—';
+    $('ua').textContent = env.ua;
+    $('langs').textContent = env.langs || '—';
+    $('screen').textContent = env.screenInfo;
+    $('perf').textContent = env.perf;
+    const gpu = detectGPU();
+    $('gpu').textContent = gpu ? (gpu.vendor + " | " + gpu.renderer) : "—";
+  }
+
+  async function runDetection() {
+    const det = await detectJIS();
+    state.detection = det;
+    $('signals').textContent = det.supported ? formatSignals(det.signals) : '— Not supported on this browser (use Key Probe below) —';
+    $('reasoning').textContent = det.reasoning || '—';
+    if (!det.supported) setVerdict('Unknown (no layout map)','warn');
+    else if (det.isLikelyJIS) setVerdict('Likely JIS','ok');
+    else setVerdict('Not detected (try Key Probe)','bad');
+    setReason(det.supported ? 'Layout map read success.' : 'Layout map unavailable in this browser.');
+
+    // Run other layout detection
+    const otherLayout = await detectOtherLayouts();
+    state.otherLayout = otherLayout;
+    $('otherLayout').textContent = otherLayout.layout;
+    $('layoutDetails').textContent = `${otherLayout.details} [${otherLayout.confidence}]`;
+  }
+
+  // ---- Export ----
+  function buildRecord(){
+    const env = envInfo();
+    return {
+      timestamp: new Date().toISOString(),
+      store: $('store').value.trim(),
+      model: $('model').value.trim(),
+      notes: $('notes').value.trim(),
+      env,
+      display: { widthCSS: window.innerWidth, heightCSS: window.innerHeight, devicePixelRatio: window.devicePixelRatio || 1 },
+      detection: state.detection || {},
+      otherLayout: state.otherLayout || {},
+      keyProbeEvents: state.keyEvents.slice(0),
+    };
+  }
+  function copyJSON(){
+    const text = JSON.stringify(buildRecord(), null, 2);
+    (navigator.clipboard?.writeText(text) || Promise.reject()).then(()=>alert('Copied current record JSON.')).catch(()=>{
+      const w=window.open('','_blank','width=600,height=480'); w.document.write('<pre>'+text.replace(/[<>&]/g,s=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]))+'</pre>'); w.document.close();
+    });
+  }
+  function downloadJSON(){
+    const blob = new Blob([JSON.stringify(buildRecord(), null, 2)], {type:'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'jis-detection-record.json'; a.click(); URL.revokeObjectURL(a.href);
+  }
+  async function postRemote(){
+    if (!CONFIG.endpointUrl) { alert('No endpoint configured.'); return; }
+    const payload = buildRecord();
+    // Add auth token to body to avoid CORS preflight
+    if (CONFIG.authHeader) {
+      payload._auth = CONFIG.authHeader;
+    }
+    try {
+      const res = await fetch(CONFIG.endpointUrl, {
+        method:'POST',
+        headers: {'Content-Type':'text/plain'},  // Use text/plain to avoid CORS preflight
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json().catch(()=>({}));
+      if (!res.ok || json.ok === false) throw new Error(json.error || ('HTTP '+res.status));
+      alert('Posted to Google Sheet successfully.');
+    } catch (e) {
+      alert('Post failed: '+ (e?.message || e));
+    }
+  }
+
+  // ---- Wire up UI ----
+  $('rerun').onclick = runDetection;
+  $('copyJSON').onclick = copyJSON;
+  $('downloadJSON').onclick = downloadJSON;
+  $('postRemote').onclick = postRemote;
+
+  // Start
+  renderEnv();
+  startProbe();
+  runDetection();
+})();
+</script>
+</body>
+</html>
